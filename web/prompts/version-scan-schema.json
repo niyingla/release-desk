@@ -15,7 +15,15 @@
           "id": { "type": "string" },
           "kind": {
             "type": "string",
-            "enum": ["job", "config", "sql", "topic", "init_api", "verify"]
+            "enum": [
+              "job",
+              "config",
+              "sql",
+              "topic",
+              "init_api",
+              "verify",
+              "service_change"
+            ]
           },
           "action": {
             "type": "string",

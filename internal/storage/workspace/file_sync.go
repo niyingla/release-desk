@@ -168,6 +168,12 @@ func MergeExternalVersion(previous, incoming VersionFile) (VersionFile, error) {
 		if IsRetiredSQL(old) {
 			item.Data["lifecycle"] = SQLLifecycleRetired
 		}
+		// 旧扫描或缺乏用途证据时会省略简短描述，保留已有值供发布使用。
+		if _, supplied := item.Data["short_description"]; old.Kind == "job" && !supplied {
+			if summary, exists := old.Data["short_description"]; exists {
+				item.Data["short_description"] = summary
+			}
+		}
 		item.VerifyRuns = old.VerifyRuns
 		item.VerifyState = PendingVerificationState(item)
 		if VerificationHash(old) == VerificationHash(item) {

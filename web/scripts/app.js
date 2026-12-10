@@ -11,7 +11,15 @@ const escapeHTML = (value) =>
         ch
       ],
   );
-const kindOrder = ["job", "config", "sql", "topic", "init_api", "verify"];
+const kindOrder = [
+  "job",
+  "config",
+  "sql",
+  "topic",
+  "init_api",
+  "verify",
+  "service_change",
+];
 const sqlPhaseOrder = ["创建表", "修改表", "初始化数据", "待识别"];
 const titles = {
   job: "定时任务",
@@ -20,6 +28,7 @@ const titles = {
   topic: "Topic",
   init_api: "接口初始化",
   verify: "变更与验证",
+  service_change: "服务改动",
 };
 const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -163,7 +172,7 @@ const actionDescriptions = {
   "scan-version":
     "使用 Codex 扫描当前版本的代码和 Git 改动，整理并写入发版记录；会使用账号额度。",
   "edit-version": "修改当前版本的发布状态、日期和备注；在此可标记为已发布。",
-  export: "将当前版本的六类事项导出为 HTML 发布清单，便于查看和分享。",
+  export: "将当前版本的发布事项和服务改动导出为 HTML 清单，便于查看和分享。",
   "confirm-scan":
     "确认使用 Codex 额度扫描弹窗中指定的版本，并增量写入发版记录。",
   "confirm-archive-version":
@@ -237,6 +246,33 @@ function confirmVersionArchive(name, archived) {
     false,
     "archive-confirm",
   );
+}
+
+/**
+ * 用工作台弹窗确认删除记录。
+ * @param {string} version 待删除记录所属的版本名称。
+ * @param {object} item 待删除的记录，包含稳定 ID 和用于展示的业务字段。
+ * @returns {void} 显示删除目标和备份说明，等待用户确认。
+ */
+function confirmItemDeletion(version, item) {
+  // 将版本和 ID 绑定在确认按钮上，避免列表刷新后删除其他记录。
+  showModal(
+    "确认删除记录",
+    `版本 ${escapeHTML(version)}`,
+    `<div class="notice">删除「${escapeHTML(itemTitle(item))}」前会自动备份，已有执行审计会保留。</div>`,
+    button("close-modal", "取消") +
+      button(
+        "confirm-delete-item",
+        "确认删除",
+        "",
+        "danger",
+        `data-version="${escapeHTML(version)}" data-id="${escapeHTML(item.id)}"`,
+      ),
+    false,
+    "delete-item-confirm",
+  );
+  // 默认聚焦取消，避免用户连续按回车时误删。
+  $('#modal-root .modal-foot [data-action="close-modal"]').focus();
 }
 
 /**
@@ -412,6 +448,11 @@ function sqlStatus(item) {
 }
 
 const columns = {
+  service_change: [
+    ["name", "服务名称", 27],
+    ["branch", "分支", 19],
+    ["description", "改动简介", 42],
+  ],
   init_api: [
     ["name", "接口名称", 20],
     ["method", "方法", 8],
@@ -421,11 +462,12 @@ const columns = {
     ["status", "待办状态", 8],
   ],
   job: [
-    ["handler", "Handler 名称", 22],
+    ["handler", "Handler 名称", 18],
+    ["short_description", "简短描述", 17],
     ["action", "操作类型", 10],
-    ["frequency", "执行频率 / Cron", 20],
-    ["service", "所属服务", 17],
-    ["description", "描述", 19],
+    ["frequency", "执行频率 / Cron", 16],
+    ["service", "所属服务", 13],
+    ["description", "描述", 14],
   ],
   config: [
     ["filename", "配置文件", 18],
@@ -638,7 +680,9 @@ function renderVersion() {
   );
   if (!visible.some((r) => r.id === selectedID))
     selectedID = visible[0]?.id || "";
-  const done = v.items.filter((r) => r.status === "已完成").length;
+  // 服务汇总是发布说明，完成率只统计需要处理的发布事项。
+  const releaseItems = v.items.filter((r) => r.kind !== "service_change");
+  const done = releaseItems.filter((r) => r.status === "已完成").length;
   const online = v.items.filter(
     (r) => ["job", "config"].includes(r.kind) && r.online === "已上线",
   ).length;
@@ -650,10 +694,10 @@ function renderVersion() {
       : "发布事项与上线验证";
   $("#content").innerHTML =
     `<div class="page-head version-header"><div class="version-intro"><div class="eyebrow">VERSION / RELEASE CHECKLIST</div><h1>${escapeHTML(currentVersion)} ${badge(v.version.status)}${v.version.archived ? badge("已归档") : ""}</h1><div class="version-meta"><span class="subtitle">${escapeHTML(summary)}</span><span class="version-date">${escapeHTML(v.version.date || "未设置发布日期")}</span>${notes ? '<button class="text-link version-notes-link" data-action="version-notes">版本说明 ↗</button>' : ""}</div></div><div class="actions">${button("scan-version", "AI 扫描", "spark")}${archiveButton(v.version)}${button("edit-version", "版本设置", "settings")}${button("export", "导出清单", "download")}</div></div>
-    <div class="stats">${stat("本版变更", v.items.length, "定时任务 / 配置 / SQL / Topic / 初始化 / 验证", "file")}${stat("已完成事项", done, `共 ${v.items.length} 项 · ${v.items.length ? Math.round((done / v.items.length) * 100) : 0}% 完成`, "check", "green")}${stat("已标记上线", online, "定时任务与配置 · 人工核对", "upload", "blue")}${stat("待验证事项", v.items.filter((r) => r.kind === "verify" && r.verify_state !== "通过").length, "AI 分析代码与实际证据后回填结论", "spark", "amber")}</div>
-    <div class="tabs">${kindOrder.map((k) => `<button class="tab ${currentKind === k ? "active" : ""}" data-action="tab" data-kind="${k}">${icon({ job: "clock", config: "file", sql: "database", topic: "message", init_api: "arrow", verify: "check" }[k])}${titles[k]}<span class="tab-count">${v.items.filter((r) => r.kind === k).length}</span></button>`).join("")}</div>
+    <div class="stats">${stat("本版变更", releaseItems.length, "定时任务 / 配置 / SQL / Topic / 初始化 / 验证", "file")}${stat("已完成事项", done, `共 ${releaseItems.length} 项 · ${releaseItems.length ? Math.round((done / releaseItems.length) * 100) : 0}% 完成`, "check", "green")}${stat("已标记上线", online, "定时任务与配置 · 人工核对", "upload", "blue")}${stat("待验证事项", v.items.filter((r) => r.kind === "verify" && r.verify_state !== "通过").length, "AI 分析代码与实际证据后回填结论", "spark", "amber")}</div>
+    <div class="tabs">${kindOrder.map((k) => `<button class="tab ${currentKind === k ? "active" : ""}" data-action="tab" data-kind="${k}">${icon({ job: "clock", config: "file", sql: "database", topic: "message", init_api: "arrow", verify: "check", service_change: "git" }[k])}${titles[k]}<span class="tab-count">${v.items.filter((r) => r.kind === k).length}</span></button>`).join("")}</div>
     <div class="panel"><div class="panel-head"><div class="panel-title">${titles[currentKind]}<small>${currentKind === "sql" ? "创建表 → 修改表 → 初始化数据" : "双击单元格复制完整内容"}</small></div><div class="tools">${currentKind === "sql" ? sqlEnvironmentControl() : ""}<label class="search">${icon("search")}<input id="table-search" placeholder="搜索本页记录…" value="${escapeHTML(searchText)}"></label>${currentKind === "sql" ? button("refresh-sql", "刷新 SQL", "refresh") + button("import-git", "从 Git 导入", "git") : ""}${button("new-item", `新增${titles[currentKind]}`, "plus", "primary")}</div></div>${bulkControls()}
-    <div class="table-wrap"><table><thead><tr>${canBulk ? '<th class="table-check-cell"><input type="checkbox" data-bulk-all aria-label="全选当前筛选结果"></th>' : ""}${columns[currentKind].map((c) => `<th style="width:${c[2]}%">${c[1]}</th>`).join("")}<th style="width:12%">${["job", "config"].includes(currentKind) ? "线上状态" : "操作"}</th></tr></thead><tbody>${visible
+    <div class="table-wrap"><table class="${currentKind === "service_change" ? "service-change-table" : ""}"><thead><tr>${canBulk ? '<th class="table-check-cell"><input type="checkbox" data-bulk-all aria-label="全选当前筛选结果"></th>' : ""}${columns[currentKind].map((c) => `<th style="width:${c[2]}%">${c[1]}</th>`).join("")}<th style="width:12%">${["job", "config"].includes(currentKind) ? "线上状态" : "操作"}</th></tr></thead><tbody>${visible
       .map(
         (r) =>
           `<tr data-select="${escapeHTML(r.id)}" class="${r.id === selectedID ? "selected" : ""}">${bulkRowCheckbox(r)}${columns[
@@ -757,54 +801,64 @@ function renderDetail() {
   // 业务内容、执行审计和上线状态独立，查看任意一种都不会自动更新另一种。
   // 按类型显式列出字段，防止 SQL 详情混入无关接口的参数或临时授权信息。
   const sideFields =
-    currentKind === "sql"
+    currentKind === "service_change"
       ? [
-          // 所属端只描述原脚本范围，实际目标仍须在受控预览中重新发现。
-          ["所属端", r.data.side],
-          // 人工序号仅说明同阶段顺序，不会因打开详情而串行执行前置脚本。
-          ["执行顺序", r.data.order],
-          // 退役优先展示为不可执行，旧的成功或失败仍在执行明细中保留。
-          // 环境标签读取当前 SQL 页选择，不能将测试审计解释成 UAT 结果。
-          // 退役属于脚本本身，切换环境不能恢复执行资格。
-          // 历史按稳定 ID 关联，名称调整不会清空退役前的审计。
-          [sqlEnvironmentLabel() + "执行", sqlStatus(r)],
-          // 短 SHA 仅供定位，后端仍以完整提交和内容摘要识别来源。
-          ["来源提交", r.data.source_commit?.slice(0, 12)],
-          // 来源作者用于追溯导入记录，不表示脚本已由该作者在线上执行。
-          ["来源作者", r.data.source_author],
-          // 回滚说明与正文一并留档，界面不会自动发送其中任何语句。
-          ["回滚说明", r.data.rollback],
+          ["服务名称", r.data.name],
+          ["分支", r.data.branch],
+          ["代码来源", r.data.source_evidence],
         ]
-      : currentKind === "config"
+      : currentKind === "sql"
         ? [
-            ["文件名称", r.data.filename],
-            ["配置前缀", r.data.prefix],
-            ["是否必须配置", fieldValue(r, "required")],
-            ["描述", r.data.description || "暂无描述"],
-            ["线上状态", r.online],
-            ["标记时间", r.online_at],
+            // 所属端只描述原脚本范围，实际目标仍须在受控预览中重新发现。
+            ["所属端", r.data.side],
+            // 人工序号仅说明同阶段顺序，不会因打开详情而串行执行前置脚本。
+            ["执行顺序", r.data.order],
+            // 退役优先展示为不可执行，旧的成功或失败仍在执行明细中保留。
+            // 环境标签读取当前 SQL 页选择，不能将测试审计解释成 UAT 结果。
+            // 退役属于脚本本身，切换环境不能恢复执行资格。
+            // 历史按稳定 ID 关联，名称调整不会清空退役前的审计。
+            [sqlEnvironmentLabel() + "执行", sqlStatus(r)],
+            // 短 SHA 仅供定位，后端仍以完整提交和内容摘要识别来源。
+            ["来源提交", r.data.source_commit?.slice(0, 12)],
+            // 来源作者用于追溯导入记录，不表示脚本已由该作者在线上执行。
+            ["来源作者", r.data.source_author],
+            // 回滚说明与正文一并留档，界面不会自动发送其中任何语句。
+            ["回滚说明", r.data.rollback],
           ]
-        : currentKind === "init_api"
+        : currentKind === "config"
           ? [
-              ["涉及服务", r.service],
-              ["待办状态", r.status],
-              ["前置条件", r.data.prerequisites],
-              ["结果核对", r.data.expected],
+              ["文件名称", r.data.filename],
+              ["配置前缀", r.data.prefix],
+              ["是否必须配置", fieldValue(r, "required")],
+              ["描述", r.data.description || "暂无描述"],
+              ["线上状态", r.online],
+              ["标记时间", r.online_at],
             ]
-          : currentKind === "verify"
+          : currentKind === "init_api"
             ? [
                 ["涉及服务", r.service],
-                ["验证状态", r.verify_state],
-                ["预期结果", r.data.expected],
-                ["验证历史", `${r.verify_runs?.length || 0} 次`],
-              ]
-            : [
-                ["涉及服务", r.service],
-                [currentKind === "job" ? "操作类型" : "变更类型", r.action],
                 ["待办状态", r.status],
-                ["线上状态", r.online],
-                ["标记时间", r.online_at],
-              ];
+                ["前置条件", r.data.prerequisites],
+                ["结果核对", r.data.expected],
+              ]
+            : currentKind === "verify"
+              ? [
+                  ["涉及服务", r.service],
+                  ["验证状态", r.verify_state],
+                  ["预期结果", r.data.expected],
+                  ["验证历史", `${r.verify_runs?.length || 0} 次`],
+                ]
+              : [
+                  ["涉及服务", r.service],
+                  // 详情保留可填入 XXL-Job 的短文案，正文继续展示完整说明。
+                  ...(currentKind === "job"
+                    ? [["简短描述", r.data.short_description]]
+                    : []),
+                  [currentKind === "job" ? "操作类型" : "变更类型", r.action],
+                  ["待办状态", r.status],
+                  ["线上状态", r.online],
+                  ["标记时间", r.online_at],
+                ];
   // 退役 SQL 通过专用操作区保留历史入口，隐藏执行、重试与新核验。
   // 是否允许启动任务最终由后端检查，隐藏按钮不能代替旧令牌失效校验。
   // 通用复制入口继续读取原文，退役不等于删除脚本或清空审计。
@@ -813,7 +867,7 @@ function renderDetail() {
   // 省略空侧栏字段只影响展示，不替用户补造发布状态或来源证明。
   // 删除仍是独立的明确操作；退役记录正常留在版本中供历史追溯。
   $("#detail").innerHTML =
-    `<div class="panel detail-panel"><div class="detail-head"><div><div class="detail-name">${icon(currentKind === "sql" ? "database" : "file")}　${escapeHTML(itemTitle(r))}</div><div class="detail-meta">${escapeHTML(r.service || "未指定服务")} · ${escapeHTML(r.action)} · 记录详情</div></div><div class="actions">${currentKind === "sql" ? sqlDetailActions(r) : ""}${currentKind === "init_api" ? button("call-initialization", r.data.url?.trim() ? "手动调用" : "补全调用路径", r.data.url?.trim() ? "play" : "edit", "primary") : ""}${currentKind === "verify" ? verificationDetailActions(r) : button("copy-detail", currentKind === "config" ? "复制配置" : currentKind === "init_api" ? "复制调用信息" : "复制内容", "copy")}${button("edit-item", "编辑", "edit")}${button("delete-item", "删除", "", "danger small")}</div></div><div class="detail-body"><div class="code-wrap"><div class="code-toolbar"><span>${currentKind === "sql" ? "SQL PREVIEW" : currentKind === "config" ? "CONFIGURATION" : currentKind === "verify" ? "RELEASE VERIFICATION" : "DETAILS"}</span><span>UTF-8 · ${code.split("\n").length} 行</span></div><pre class="code">${codeHTML}</pre></div><dl class="detail-aside">${sideFields
+    `<div class="panel detail-panel"><div class="detail-head"><div><div class="detail-name">${icon(currentKind === "sql" ? "database" : "file")}　${escapeHTML(itemTitle(r))}</div><div class="detail-meta">${currentKind === "service_change" ? escapeHTML(r.data.branch || "未填写分支") : `${escapeHTML(r.service || "未指定服务")} · ${escapeHTML(r.action)} · 记录详情`}</div></div><div class="actions">${currentKind === "sql" ? sqlDetailActions(r) : ""}${currentKind === "init_api" ? button("call-initialization", r.data.url?.trim() ? "手动调用" : "补全调用路径", r.data.url?.trim() ? "play" : "edit", "primary") : ""}${currentKind === "verify" ? verificationDetailActions(r) : button("copy-detail", currentKind === "config" ? "复制配置" : currentKind === "init_api" ? "复制调用信息" : "复制内容", "copy")}${button("edit-item", "编辑", "edit")}${button("delete-item", "删除", "", "danger small")}</div></div><div class="detail-body"><div class="code-wrap"><div class="code-toolbar"><span>${currentKind === "sql" ? "SQL PREVIEW" : currentKind === "config" ? "CONFIGURATION" : currentKind === "verify" ? "RELEASE VERIFICATION" : "DETAILS"}</span><span>UTF-8 · ${code.split("\n").length} 行</span></div><pre class="code">${codeHTML}</pre></div><dl class="detail-aside">${sideFields
       .filter(([, v]) => v)
       .map(([k, v]) => `<dt>${k}</dt><dd>${escapeHTML(v)}</dd>`)
       .join(
@@ -1044,7 +1098,7 @@ async function showVersionForm(name = "") {
   showModal(
     name ? "版本设置" : "新建版本",
     "版本名称创建后固定；每个版本对应一个可供 AI 更新的文件。",
-    `<form id="version-form" class="form-grid" data-creating="${!name}">${name ? formField("版本名称", "name", version.name) : versionNameField()}${formField("版本状态", "status", version.status, { select: ["计划中", "进行中", "已发布"] })}${formField("计划发布日期", "date", version.date, { type: "date" })}${formField("版本备注", "notes", version.notes, { multiline: true, full: true })}${!name ? '<label class="scan-option full"><input type="checkbox" name="ai_scan"><span><b>保存后让 AI 扫描此版本</b><small>复用已登录的 Codex，按设置中的作者读取代码和 Git，整理六类事项；会使用账号额度。</small></span></label>' : ""}</form>`,
+    `<form id="version-form" class="form-grid" data-creating="${!name}">${name ? formField("版本名称", "name", version.name) : versionNameField()}${formField("版本状态", "status", version.status, { select: ["计划中", "进行中", "已发布"] })}${formField("计划发布日期", "date", version.date, { type: "date" })}${formField("版本备注", "notes", version.notes, { multiline: true, full: true })}${!name ? '<label class="scan-option full"><input type="checkbox" name="ai_scan"><span><b>保存后让 AI 扫描此版本</b><small>复用已登录的 Codex，按设置中的作者读取代码和 Git，整理各类事项；会使用账号额度。</small></span></label>' : ""}</form>`,
     `${name ? button("delete-version", "删除版本", "", "danger") : '<span class="left">保存后自动生成版本 JSON 文件</span>'}${button("close-modal", "取消")}${button("save-version", "保存版本", "check", "primary")}`,
   );
   if (name) $("[name=name]", $("#version-form")).readOnly = true;
@@ -1117,10 +1171,17 @@ function showItemForm(item = null) {
       );
     })
     .join("");
+  // 服务汇总只维护名称、分支和简介，避免引入无实际处理动作的待办控件。
+  const commonFields =
+    r.kind === "service_change"
+      ? ""
+      : `${formField("涉及服务", "service", r.service)}${formField(r.kind === "job" ? "操作类型" : "变更类型", "action", r.action, { select: state.action_options[r.kind] })}${formField("待办状态", "status", r.status, { select: ["待处理", "进行中", "已完成"] })}`;
   showModal(
     item ? "编辑记录" : `新增${titles[currentKind]}`,
-    "业务内容自动保存；线上状态、测试执行和验证历史独立维护。",
-    `<form id="item-form" class="form-grid"><input type="hidden" name="id" value="${escapeHTML(r.id)}">${formField("涉及服务", "service", r.service)}${formField(r.kind === "job" ? "操作类型" : "变更类型", "action", r.action, { select: state.action_options[r.kind] })}${formField("待办状态", "status", r.status, { select: ["待处理", "进行中", "已完成"] })}${r.kind === "sql" ? `<div class="form-field">从文件读取${button("read-sql", "选择 .sql 文件", "folder")}</div>` : ""}${dataFields}</form>`,
+    r.kind === "service_change"
+      ? "每个服务记录一条分支和改动简介。"
+      : "业务内容自动保存；线上状态、测试执行和验证历史独立维护。",
+    `<form id="item-form" class="form-grid"><input type="hidden" name="id" value="${escapeHTML(r.id)}">${commonFields}${r.kind === "sql" ? `<div class="form-field">从文件读取${button("read-sql", "选择 .sql 文件", "folder")}</div>` : ""}${dataFields}</form>`,
     `${button("close-modal", "取消")}${button("save-item", "保存记录", "check", "primary")}`,
     r.kind === "sql" || r.kind === "verify" || r.kind === "init_api",
     "edit-item",
@@ -1491,7 +1552,7 @@ function renderScanStatus() {
 }
 
 /**
- * 展示扫描运行状态、六类候选数量和待确认信息。
+ * 展示扫描运行状态、各类候选数量和待确认信息。
  * @returns {void} 只渲染结构化状态，不启动新的 Codex 任务。
  */
 function renderScanProgress() {
@@ -1713,7 +1774,7 @@ async function handleAction(action, element) {
         item: {
           id: data.id,
           kind,
-          service: data.service,
+          service: kind === "service_change" ? fieldsData.name : data.service,
           action: data.action,
           status: data.status,
           data: fieldsData,
@@ -1725,11 +1786,17 @@ async function handleAction(action, element) {
       break;
     }
     case "delete-item": {
-      const r = selectedItem();
-      if (!confirm(`删除“${itemTitle(r)}”？删除前会自动备份，执行审计保留。`))
-        return;
-      await api("item/delete", { version: currentVersion, id: r.id });
-      selectedID = "";
+      const item = selectedItem();
+      if (item) confirmItemDeletion(currentVersion, item);
+      break;
+    }
+    case "confirm-delete-item": {
+      if (modalType !== "delete-item-confirm") return;
+      const { version, id } = element.dataset;
+      await api("item/delete", { version, id });
+      // 请求期间可能已经选中其他记录或打开了另一个弹窗。
+      if (currentVersion === version && selectedID === id) selectedID = "";
+      if (element.isConnected) closeModal();
       await refresh(true);
       toast("记录已删除");
       break;

@@ -44,6 +44,9 @@ const path = require("node:path");
     await page
       .getByRole("columnheader", { name: "操作类型", exact: true })
       .waitFor();
+    await page
+      .getByRole("columnheader", { name: "简短描述", exact: true })
+      .waitFor();
     assert.match(
       await page.locator('tr[data-select="newJob"]').innerText(),
       /新增/,
@@ -57,6 +60,9 @@ const path = require("node:path");
     await page.locator('[data-action="new-item"]').click();
     await page.locator('#item-form [name="action"]').selectOption("关闭");
     await page.locator('#item-form [name="handler"]').fill("closeLegacyJob");
+    await page
+      .locator('#item-form [name="short_description"]')
+      .fill("同步订单状态");
     await page.locator('#item-form [name="frequency"]').fill("0 0 3 * * ?");
     await page
       .locator('#item-form [name="description"]')
@@ -68,6 +74,10 @@ const path = require("node:path");
     await closeRow.getByText("关闭", { exact: true }).waitFor();
     assert.match(await closeRow.innerText(), /待上线/);
     assert.equal(await closeRow.locator('td[data-copy="关闭"]').count(), 1);
+    assert.equal(
+      await closeRow.locator('td[data-copy="同步订单状态"]').innerText(),
+      "同步订单状态",
+    );
     await closeRow.click();
     assert.match(
       await page.locator(".detail-aside").innerText(),
@@ -87,12 +97,17 @@ const path = require("node:path");
       "关闭",
     );
     await page.locator('#item-form [name="action"]').selectOption("修改");
+    await page
+      .locator('#item-form [name="short_description"]')
+      .fill("刷新订单状态");
     await page.locator('[data-action="save-item"]').click();
     await closeRow.getByText("修改", { exact: true }).waitFor();
     await page.reload();
     await page.locator('#side-versions [data-name="qa-job-actions"]').click();
     assert.match(await closeRow.innerText(), /修改/);
     assert.match(await closeRow.innerText(), /待上线/);
+    assert.match(await closeRow.innerText(), /刷新订单状态/);
+    assert.match(await closeRow.innerText(), /本版本停用旧任务调度/);
 
     // 历史删除记录继续可编辑，不能因新选项而回退成新增。
     await page.locator('tr[data-select="deletedJob"]').click();
@@ -101,10 +116,14 @@ const path = require("node:path");
       await page.locator('#item-form [name="action"]').inputValue(),
       "删除",
     );
+    assert.equal(
+      await page.locator('#item-form [name="short_description"]').inputValue(),
+      "",
+    );
     await page.locator('.modal-foot [data-action="close-modal"]').click();
     assert.deepEqual(errors, []);
     console.log(
-      "UI PASS: 定时任务新增/修改/关闭展示、关闭新增和编辑、详情与复制值、刷新持久化、独立上线状态、历史删除兼容；未调用调度系统。",
+      "UI PASS: 定时任务新增/修改/关闭展示、简短描述新增和编辑、复制值、刷新持久化、独立上线状态、旧记录兼容；未调用调度系统。",
     );
   } finally {
     await page.close();

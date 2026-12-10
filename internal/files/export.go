@@ -16,7 +16,7 @@ import (
 const ReportHTML = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>{{.Version.Name}} 发布清单</title>
 <style>body{font:14px/1.8 "Microsoft YaHei",sans-serif;max-width:1000px;margin:50px auto;padding:0 30px;color:#273249;background:#f4f6fb}h1{font-size:34px}h2{margin-top:38px}article{background:white;border:1px solid #e1e6f0;border-radius:12px;padding:20px 25px;margin:16px 0;break-inside:avoid}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f7fb;border-radius:6px;padding:14px;font:13px/1.8 Consolas,"Microsoft YaHei",monospace}dt{font-weight:bold;color:#78849b}dd{margin:0 0 16px}small{color:#8a95ab}@media print{body{background:white;margin:0}}</style>
 <small>RELEASE DESK / 版本发布清单</small><h1>{{.Version.Name}}</h1><p>{{.Version.Status}} · {{.Version.Date}}</p><pre>{{.Version.Notes}}</pre>
-{{range .Sections}}<h2>{{.Title}} · {{len .Rows}}</h2>{{range .Rows}}<article><h3>{{.Title}}</h3><p>{{.Action}} · {{.Status}} · {{.Service}} · {{.Online}}</p><dl>{{range .Fields}}<dt>{{.Label}}</dt><dd><pre>{{.Value}}</pre></dd>{{end}}</dl></article>{{else}}<p>本版本暂无此类记录</p>{{end}}{{end}}<small>导出于 {{.At}}；SQL 执行审计请在应用内查看或导出完整备份。</small></html>`
+{{range .Sections}}<h2>{{.Title}} · {{len .Rows}}</h2>{{range .Rows}}<article><h3>{{.Title}}</h3>{{if .Action}}<p>{{.Action}} · {{.Status}} · {{.Service}} · {{.Online}}</p>{{end}}<dl>{{range .Fields}}<dt>{{.Label}}</dt><dd><pre>{{.Value}}</pre></dd>{{end}}</dl></article>{{else}}<p>本版本暂无此类记录</p>{{end}}{{end}}<small>导出于 {{.At}}；SQL 执行审计请在应用内查看或导出完整备份。</small></html>`
 
 type ReportField struct{ Label, Value string }
 
@@ -31,7 +31,7 @@ type ReportSection struct {
 }
 
 // RenderReport 生成已转义的版本发布清单。
-// 参数 v：当前选中版本的独立完整快照，包含其六类记录。
+// 参数 v：当前选中版本的独立完整快照，包含其各类记录。
 // 返回：返回 HTML 清单字节；模板生成失败时返回错误，记录内容均作为转义文本。
 func RenderReport(v workspace.VersionFile) ([]byte, error) {
 	// 报告按软件固定业务顺序展示。
@@ -52,6 +52,10 @@ func RenderReport(v workspace.VersionFile) ([]byte, error) {
 				continue
 			}
 			row := ReportRow{Title: item.Data[workspace.Fields[kind][0][0]], Action: item.Action, Status: item.Status, Service: item.Service, Online: item.Online}
+			// 服务简介作为说明导出，不让协议的默认待办状态混入发版通知。
+			if kind == "service_change" {
+				row.Action = ""
+			}
 			for _, field := range workspace.Fields[kind] {
 				row.Fields = append(row.Fields, ReportField{Label: field[1], Value: item.Data[field[0]]})
 			}

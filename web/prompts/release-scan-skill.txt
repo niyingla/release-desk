@@ -5,7 +5,7 @@ description: Use when 用户要求扫描当前或指定发布版本、整理本�
 
 # 扫描版本并写入 Release Desk
 
-把有来源证据的版本事项填入软件的本地 JSON，由软件自动刷新。用户的生成请求已经授权写入版本记录，不再请求一次保存确认。类型包含 job/config/sql/topic/init_api/verify；扫描仅记录初始化接口，不实际调用。
+把有来源证据的版本事项填入软件的本地 JSON，由软件自动刷新。用户的生成请求已经授权写入版本记录，不再请求一次保存确认。类型包含 job/config/sql/topic/init_api/verify/service_change；扫描仅记录初始化接口，不实际调用。
 
 ## 确定输入
 
@@ -49,6 +49,19 @@ description: Use when 用户要求扫描当前或指定发布版本、整理本�
 - 后续验证先集合对应版本代码与生产日志，再由 AI 比较目标、实际实现和运行行为，自主判断通过、失败或证据不足。参考条件过时或与实现矛盾时允许有依据地调整并说明原因；日志不可得时记录缺口和尝试，不能将静态代码判断冒充线上通过。
 - 更新已有记录时，可依据本次有效代码差异把过时的固定条件改写为参考线索；仍须保留稳定 ID、人工状态和历史，不批量修改无关版本。
 
+## 配置归属
+
+- 从目标 Git 快照中的配置读取点和调用链确定实际消费服务；公共模块定义的配置，以实际启动并使用它的服务为准。沿该服务的 `bootstrap`、`application`、激活环境及 Nacos 配置加载声明，核对文件或 Data ID 与目标配置键的关系。
+- 已有配置键沿用目标环境中实际管理它的文件。新增服务专用键优先放到该服务已加载的专属配置；多个服务有各自的文件就分别记录。公共 `application.yml` 只用于有证据表明该键由它管理或本次确需统一维护的公共配置；仅看到加载了它，不足以判断配置键归属。
+- `filename` 填实际文件名或 Nacos Data ID，所属服务填 `service`。加载依据、环境及未确认信息写说明或证据。不能只按服务名拼文件名，也不能把测试配置当生产配置；无可信归属时在 `warnings` 列出服务和配置键，暂不生成猜测的配置行。重扫纠正旧归属时复用事项 ID，保留人工状态与历史。
+
+## 按服务汇总本人改动
+
+- `service_change` 用于回答本版本本人改了哪些服务、每个服务改了什么。按用户指定作者或设置中的 `git_author`，交叉核对作者非合并提交与固定目标版本的最终有效差异。同一服务的多个提交合为一条，沿用稳定 ID；不把合并进来的其他作者改动、已撤销或前版已发布的内容算作本人改动。
+- `data.name` 填真实服务名称，`data.branch` 填目标版本实际解析出的分支或引用名称，例如 `release-5.9.1`，不能填当前工作区的其他分支。`data.description` 用一至三句概括该服务的功能和问题修复，说明具体业务变化，避免粘贴提交清单；顶层 `service` 与名称一致，`evidence` 或 `data.source_evidence` 保留来源 SHA、路径和归属依据。
+- 先确认可部署服务的实际名称。公共模块、Feign API、DTO 或实体变动结合目标调用链、模块依赖和实际受影响服务归属，有证据时并入对应服务简介；仅改公共模块且无法确认服务时，按真实模块名记录并说明归属待确认，不将所有下游服务都列成已修改。真正存在的 SQL 发布变动可按所属端汇总为“平台端脚本”“服务商端脚本”“租户端脚本”，引用本次有效脚本来源。
+- 服务汇总覆盖符合本次作者范围的实际服务变化，与关键业务验证项分别整理。一个服务可以有多条验证，也可以没有自动验证项；不从 verify、配置或任务清单反推完整服务列表。仅注释、版本号等变化据实简述，不因此创建验证任务。没有有效服务或模块变更时允许零条，归属不明时列入 warnings。
+
 ## 文件协议
 
 目标为 `版本文件\{版本}.json`，UTF-8。顶层 `format` 固定 `release-desk-version`，`schema` 为 1，`version` 包含 `name/status/date/notes`，`items` 为数组。
@@ -57,21 +70,23 @@ description: Use when 用户要求扫描当前或指定发布版本、整理本�
 
 | kind | data 字段 |
 |---|---|
-| job | handler、frequency、description |
+| job | handler、short_description（XXL-Job 任务描述）、frequency、description |
 | config | filename、prefix、content、required（必须配置/可选配置/待确认）、description |
 | sql | name、side（租户端/服务商端/平台端）、database、order、sql、rollback、description；phase 可省略，由软件解析 |
 | topic | topic、partitions、group、description |
 | init_api | name、side（租户端/服务商端/平台端）、method、service_path（Controller 服务内路径）、url（含服务前缀的网关调用路径）、parameter_mode（无参/必填参数）、params（Query JSON 模板）、body（Body JSON 模板）、prerequisites、expected、description |
 | verify | title、change、verification_mode、manual_reason、steps、keywords、expected、result |
+| service_change | name（服务名称）、branch（目标版本分支或引用）、description（该服务的改动简介） |
 
 - `action` 为新增/修改/删除；定时任务 `job` 另支持“关闭”：保留定义并停用调度时用关闭，真正移除任务定义才用删除。关闭是待执行操作，不表示已关闭或已发布。待办 `status` 为待处理/进行中/已完成。版本发布 `status` 为计划中/进行中/已发布，与验收状态分开。
+- 对需要发布操作的定时任务，依据 handler 的实际逻辑填写 `data.short_description`，用一句话概括用途，例如“同步订单状态”，可直接填到 XXL-Job 的任务描述。变更原因、操作说明和待确认项写入 `data.description`。无法核实用途时保留已有简短描述，新记录省略此字段。
 - 配置 `required` 依据真实配置读取及使用逻辑填写。代码默认值足以满足本次上线行为才标“可选配置”；缺配置无法正常运行或必须覆盖默认值才标“必须配置”；证据不足标“待确认”。在 description 说明默认值及代码依据；旧记录缺字段不能推断为可选。
 - 在 `data.source_evidence` 写来源 SHA、路径、方法或资料位置，不把注释里的候选词写成已存在日志。
 - init_api 仅从明确的上线初始化要求及真实接口代码推导，不把所有 Controller/CRUD 都归为初始化。核对网关路径、HTTP 方法、所属端、前置条件和结果判断；模板列出的字段均为必填，实际值未知时留空供用户调用前填写。软件由用户手动选测试/线上、展示地址与参数，每次输入 Authorization Bearer Token 后才发送；扫描不能调用、写入 Token 或标记调用完成。
 - `com.qiyu.douyin.common.core.annotation.PostReleaseManualRun` 是上线后手动调用的明确标记，按目标 Git 快照检索其全限定写法及正确 import 的简写。重点检查 **Feign API 方法**及实现，也检查直接标注的 **Controller 运维端点**；不能因 Controller 未重复注解漏掉 Feign，也不为无 Feign 的运维入口虚构契约。`version` 非空时精确匹配本次业务发布版本（5.8.1 不匹配 5.8.10）；为空时依据本次新增/变更来源及发布范围确认，不把所有历史标记接口每版重复列入。未提交工作区标记仅作待提交提示，不能冒充固定目标中的已存在代码。
 - 读取 `PostReleaseManualRun.value` 的完整执行说明（包括 Java 字符串拼接），映射到 prerequisites/description；结合 `@ApiOperation` 或方法说明生成 name。解析 `REQUEST_MAPPING` 等常量、类型和方法上的映射得出 service_path，结合已有可信网关映射得出含服务前缀的 url，核对 HTTP 方法及所属端；Feign 与 Controller 同一接口只建一条稳定 ID 记录。网关映射未确认时仍填写已知 service_path，url 留空并在 prerequisites/warnings 写明缺失信息，不将全部路径留空或把服务内路径当网关路径；保留已有且有来源的映射，注明核对环境，不能将测试配置冒充生产事实。所有服务在同一 Nacos 只说明可服务发现，不代表网关 Path 前缀可由服务名直接猜出；Token 负责登录上下文，不替代路径映射。扫描继续只读本地资料，运行配置的联网核对由用户另行授权，不能主动调用初始化来试路由。无参写“无参”；有必填 Query/Body 时根据参数注解、DTO 校验和真实默认值生成对应 JSON 模板，未知值留空，不能把选填字段误标必填。路径变量需明确指出调用前替换为实际路径。
 - 标记说明包含分页/分批时，把首批参数、返回游标、下一批传参及停止条件写进 prerequisites/expected。只整理人工执行步骤，不在扫描中调用、自动翻页或初始化数据；注解不改变鉴权及实际 HTTP 成功判断。
-- 没有新增定时任务、配置、SQL 或 Topic 时允许该类为零项，不为凑齐六类清单生成假记录；在版本 notes 解释范围。
+- 没有新增定时任务、配置、SQL 或 Topic 时允许该类为零项，不为凑齐各类清单生成假记录；在版本 notes 解释范围。
 - SQL 文本只进入版本 JSON，不新增或改动业务 `.sql` 文件。不要从记录触发数据库、定时任务、生产日志查询、发布、提交或推送。
 
 ## 合并和状态
@@ -81,7 +96,7 @@ description: Use when 用户要求扫描当前或指定发布版本、整理本�
 - 用户确认版本已经上线时，可将版本发布状态写为已发布并记录其明确日期；不能因此把所有 SQL 标为成功或所有验证标为通过。
 - 引用已有验收报告时标明报告日期、证据范围和未完成场景，不冒充本轮重新查询。证据不足仍待验证。
 - 保存前备份已有 JSON；先写同目录临时文件并校验完整 JSON，再原子替换目标。不要修改软件内存数据库或凭据。
-- 软件由文件监听读取更新。完成后给出目标文件路径、六类数量、基线/作者及待确认信息，不要求用户手工再次导入。
+- 软件由文件监听读取更新。完成后给出目标文件路径、各类数量、基线/作者及待确认信息，不要求用户手工再次导入。
 
 ## 软件内只读扫描模式
 

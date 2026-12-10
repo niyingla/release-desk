@@ -12,6 +12,7 @@ const fs = require("node:fs");
   const errors = [];
   const scans = [];
   const archives = [];
+  const deletions = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/ai/scan", (route) => {
     scans.push(route.request().postDataJSON().name);
@@ -19,6 +20,10 @@ const fs = require("node:fs");
   });
   await page.route("**/api/version/archive", (route) => {
     archives.push(route.request().postDataJSON());
+    return route.continue();
+  });
+  await page.route("**/api/item/delete", (route) => {
+    deletions.push(route.request().postDataJSON());
     return route.continue();
   });
   try {
@@ -98,6 +103,49 @@ const fs = require("node:fs");
     await page.locator('[data-action="confirm-archive-version"]').click();
     await page.locator('#side-versions [data-name="qa-action-help"]').waitFor();
     assert.deepEqual(archives[1], { name: "qa-action-help", archived: false });
+    // 在隔离版本中验证取消和确认，不触碰真实记录或执行 SQL。
+    await page.evaluate(async () => {
+      await api("item/save", {
+        version: "qa-action-help",
+        item: {
+          id: "qa-delete-sql",
+          kind: "sql",
+          data: {
+            name: "历史脚本 <仅供查看>【已退役，勿执行】",
+            side: "平台端",
+            sql: "INSERT INTO demo(id) VALUES(1);",
+          },
+        },
+      });
+      await refresh(true);
+    });
+    await page.locator('#side-versions [data-name="qa-action-help"]').click();
+    await page.locator('[data-action="tab"][data-kind="sql"]').click();
+    const deleteRecord = page.locator('#detail [data-action="delete-item"]');
+    const nativeDialogs = [];
+    page.on("dialog", async (dialog) => {
+      nativeDialogs.push(dialog.type());
+      await dialog.dismiss();
+    });
+    await deleteRecord.click();
+    assert.deepEqual(nativeDialogs, [], "删除弹出了 WebView 原生确认框");
+    await page.getByRole("heading", { name: "确认删除记录" }).waitFor();
+    assert.match(await page.locator("#modal-root").innerText(), /<仅供查看>/);
+    assert.match(await page.locator("#modal-body").innerText(), /自动备份/);
+    await page.screenshot({
+      path: path.join(output, "delete-item-confirmation.png"),
+    });
+    await page.keyboard.press("Escape");
+    await page.locator("#modal-body").waitFor({ state: "detached" });
+    assert.deepEqual(deletions, []);
+    await deleteRecord.click();
+    await page.locator('[data-action="confirm-delete-item"]').click();
+    await page
+      .locator('tr[data-select="qa-delete-sql"]')
+      .waitFor({ state: "detached" });
+    assert.deepEqual(deletions, [
+      { version: "qa-action-help", id: "qa-delete-sql" },
+    ]);
     // 新建版本勾选扫描也必须先确认；取消只取消扫描，已保存版本仍保留。
     await page.route("**/api/git/code-versions", (route) =>
       route.fulfill({
@@ -128,7 +176,7 @@ const fs = require("node:fs");
     );
     assert.deepEqual(errors, []);
     console.log(
-      "UI PASS: 操作用途提示、扫描取消不启动/确认绑定版本、新建版本勾选扫描先确认、归档取消不写入/确认隐藏/恢复；Codex 模拟，浏览器错误 0。",
+      "UI PASS: 操作用途提示、扫描确认、归档恢复、主题内删除确认和取消；Codex 模拟，浏览器错误 0。",
     );
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });

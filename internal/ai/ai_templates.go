@@ -51,11 +51,11 @@ func (s *Service) Templates() (string, error) {
 	return folder, nil
 }
 
-// NewTemplateVersion 创建包含六类事项的示例版本。
+// NewTemplateVersion 创建包含各类事项的示例版本。
 // 无业务入参；使用接收对象或本机启动上下文，不隐式触发外部写操作。
-// 返回：返回完整且合法的六类事项示例，状态均未表示上线或验收成功。
+// 返回：返回完整且合法的各类事项示例，状态均未表示上线或验收成功。
 func NewTemplateVersion() workspace.VersionFile {
-	// 六种业务类型各提供一个合法示例。
+	// 各业务类型各提供一个合法示例。
 	// 示例 ID 用于说明稳定标识的含义。
 	// AI 应替换业务内容并保留已有项的 ID。
 	// 示例值不代表真实发布版本。

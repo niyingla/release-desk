@@ -63,7 +63,7 @@ func (s *Service) AIOnboarding(body []byte) (any, error) {
 		name = "从当前本地发布分支确认的版本"
 	}
 	// 中文引用保留 Windows 路径原文，复制后无需手动撤销 Go 字符串转义。
-	prompt := fmt.Sprintf("请接入本机 Release Desk：先读取「%s」，再按指引核对并填写软件非敏感设置，扫描「%s」的真实改动并增量写入六类发布记录。数据目录为「%s」；扫描、日志查询及环境路由技能已由软件内置并导出，无需单独安装个人技能。保留人工状态和历史，不读取凭据，不执行 SQL、调用接口、查询生产、部署或推送；信息缺失时只询问必要内容，完成后给出写入结果及待确认项。", guidePath, name, s.Dir)
+	prompt := fmt.Sprintf("请接入本机 Release Desk：先读取「%s」，再按指引核对并填写软件非敏感设置，扫描「%s」的真实改动并增量写入各类发布记录。数据目录为「%s」；扫描、日志查询及环境路由技能已由软件内置并导出，无需单独安装个人技能。保留人工状态和历史，不读取凭据，不执行 SQL、调用接口、查询生产、部署或推送；信息缺失时只询问必要内容，完成后给出写入结果及待确认项。", guidePath, name, s.Dir)
 	// 返回学习材料而非执行结果，生成成功不代表设置已经保存或版本已经扫描。
 	return map[string]string{"prompt": prompt, "guide": guidePath, "skill": paths["release-desk-version-scan"], "log_skill": paths["bamboo-tls-query"], "routing_skill": paths["release-desk-env-routing"], "template": templatePath, "folder": folder}, nil
 }

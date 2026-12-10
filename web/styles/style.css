@@ -808,6 +808,12 @@ td strong {
   white-space: nowrap;
   display: block;
 }
+/* 服务简介直接展开，发布人员可在同一行阅读完整业务变化。 */
+.service-change-table .cell-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
 /* 全文浮层脱离表格裁剪区域，长配置保留换行并可滚动查看。 */
 .cell-preview {
   position: fixed;
@@ -945,8 +951,10 @@ footer {
   gap: 24px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 20px;
+  overflow-x: auto;
 }
 .tab {
+  flex-shrink: 0;
   border: 0;
   background: transparent;
   color: #929cb0;
