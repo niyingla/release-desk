@@ -64,16 +64,21 @@ func SplitSQL(source string) ([]string, error) {
 // 参数 source：完整 SQL 原文；保留字面量、中文和换行。
 // 返回：返回排除注释与字符串后的词法列表；词法错误时返回错误。
 func ReadSQLTokens(source string) ([]SQLToken, error) {
-	// 词法处理忽略注释和字符串数据。
-	// 不能把说明文字里的 USE 误认为命令。
-	// 标点保留以识别真正的限定符。
-	// 数字小数点不是数据库名前缀。
-	// 中文字符串内容不参与范围匹配。
+	// 范围校验只检查 SQL 结构，字符串中的库名或关键字不参与判断。
+	return readSQLTokens(source, false)
+}
 
-	// 字符串值与注释只作为数据，不能误判其中的 USE 或库名前缀。
-
+// readSQLTokens 读取词法单元及原文偏移，供范围检查及兼容解析使用。
+// 参数 source：单条 SQL 原文，偏移按 UTF-8 字节计算。
+// 参数 keepStrings：兼容解析需要保留字面量位置以判断参数，范围检查传 false。
+// 返回：返回词法单元列表，扫描失败时返回错误。
+func readSQLTokens(source string, keepStrings bool) ([]SQLToken, error) {
+	// 注释不参与结构判断，字符串通常也只作为数据跳过。
+	// 兼容解析保留字符串位置，避免误把有参函数改成无参函数。
+	// 数字小数点由词法器识别，不会变成数据库分隔符。
 	lexer := sqlparser.NewStringTokenizer(source)
 
+	// 让词法器识别注释边界，括号和分号出现在注释中也不会进入词元列表。
 	lexer.AllowComments = true
 	tokens := []SQLToken{}
 
@@ -82,7 +87,8 @@ func ReadSQLTokens(source string) ([]SQLToken, error) {
 		if kind == 0 {
 			break
 		}
-		if kind == sqlparser.COMMENT || kind == sqlparser.STRING {
+		if kind == sqlparser.COMMENT || (kind == sqlparser.STRING && !keepStrings) {
+			// 跳过的内容仍计入词法器偏移，后续能在原文中准确定位。
 			continue
 		}
 
@@ -140,7 +146,7 @@ func ValidateSQLStatement(source string, tokens []SQLToken) error {
 	}
 
 	// 旧解析器仅接受 SET 的等号形式；仅归一化校验副本，实际执行仍保留原始 := 语句。
-	node, err := sqlparser.Parse(strings.ReplaceAll(source, ":=", "="))
+	node, err := parseSQLForScope(strings.ReplaceAll(source, ":=", "="))
 	if err != nil {
 		return fmt.Errorf("SQL 解析失败，暂不支持此扩展语法：%w", err)
 	}

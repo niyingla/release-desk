@@ -49,7 +49,7 @@ func validateTemporaryTable(source string, tokens []SQLToken) error {
 	if err != nil {
 		return err
 	}
-	queryNode, err := sqlparser.Parse(query)
+	queryNode, err := parseSQLForScope(query)
 	if err != nil {
 		return fmt.Errorf("临时表 SELECT 解析失败：%w", err)
 	}
